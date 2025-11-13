@@ -1,0 +1,474 @@
+{
+  "dataflow": {
+    "nodes": [
+      {
+        "id": "9abd9bed-a21a-47eb-a5b7-c65aae2b9b29",
+        "type": "DATA_LOADING",
+        "x": -36.79623175629206,
+        "y": 53.796231756292,
+        "content": "import pandas as pd\n\n# Load datasets\ndata1 = pd.read_csv('Traffic_Crashes_Vehicles_Subset.csv', low_memory=False)\n\nreturn data1.head(100000)\n\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "type": "COMPUTATION_ANALYSIS",
+        "x": 1095.768955202222,
+        "y": 50.937843005059996,
+        "content": "data1 = arg[0]\ndata2 = arg[1]\n\ndata = data1.merge(data2, on='CRASH_RECORD_ID', how='left')\n\nna_percent = data.isna().mean() * 100\n\n# Identify columns with 90% or more missing values\ncolumns_to_drop = na_percent[na_percent >= 90].index\n\n# Additional irrelevent columns to drop \nadditional_columns = [\n    'AREA_01_I', 'AREA_02_I', 'AREA_05_I', 'AREA_06_I', 'AREA_07_I',\n    'AREA_08_I', 'AREA_10_I', 'AREA_11_I', 'AREA_12_I', 'AREA_99_I', \n    'TOWED_I', 'VEHICLE_ID', 'CRASH_UNIT_ID', 'CRASH_RECORD_ID', 'UNIT_NO'\n]\n\n# Combine both lists\ncolumns_to_drop = set(columns_to_drop).union(set(additional_columns))\n\n# Drop these columns\ndata_cleaned = data.drop(columns=columns_to_drop)\n\n# Drop rows where NaN\ndata_cleaned = data_cleaned.dropna(subset=['VEHICLE_TYPE', 'MODEL', 'MAKE', 'UNIT_TYPE', 'FIRST_CONTACT_POINT', 'LATITUDE', 'LONGITUDE'])\n\n# Drop NUM_PASSENGERS column\ndata_cleaned = data_cleaned.drop(columns=['NUM_PASSENGERS'])\n\n# Fill missing values in LIC_PLATE_STATE with the mode\nmode_value = data_cleaned['LIC_PLATE_STATE'].mode()[0]\ndata_cleaned.loc[:, 'LIC_PLATE_STATE'] = data_cleaned['LIC_PLATE_STATE'].fillna(mode_value)\n\ndata_cleaned = data_cleaned[data_cleaned['OCCUPANT_CNT'] <= 40]\n\nvalid_range = ((data_cleaned['VEHICLE_YEAR'].isna()) | \n               ((data_cleaned['VEHICLE_YEAR'] >= 1960) & (data_cleaned['VEHICLE_YEAR'] <= 2025)))\n\ndata_cleaned = data_cleaned[valid_range]\n\n# remove rows with latitudes and longitudes of 0\ndata_cleaned = data_cleaned[(data_cleaned[\"LATITUDE\"] != 0) & (data_cleaned[\"LONGITUDE\"] != 0)]\n\ndata_cleaned = data_cleaned.astype(object).where(pd.notnull(data_cleaned), None)\n\n# reset index\ndata_cleaned = data_cleaned.reset_index(drop=True)\n\nreturn data_cleaned",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "79d236f3-7530-4424-aa7d-915d72f407df",
+        "type": "DATA_LOADING",
+        "x": -19.580902093065674,
+        "y": 492.9673972687302,
+        "content": "import pandas as pd\n\n# Load datasets\ndata2 = pd.read_csv('Traffic_Crashes_Crashes_Subset.csv', low_memory=False)\n\nreturn data2\n\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "7d2af298-4132-44bb-93b0-54754395aa28",
+        "type": "MERGE_FLOW",
+        "x": 804.1257293863247,
+        "y": 349.1001291544048,
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "d333c0e7-55fc-4548-87e7-10aa09ef8521",
+        "type": "DATA_TRANSFORMATION",
+        "x": 2082.341557596325,
+        "y": -1978.1013683860976,
+        "content": "import geopandas as gpd\nimport pandas as pd\n\ndata = arg\n\nsampled_data = data.sample(n=10000, random_state=42)\n\ngdf = gpd.GeoDataFrame(\n    sampled_data,\n    geometry=gpd.points_from_xy(sampled_data[\"LONGITUDE\"], sampled_data[\"LATITUDE\"]),\n    crs=\"EPSG:4326\"\n)\n\ngdf.metadata = {\n    \"name\": \"crash_locations\"\n}\n\nreturn gdf\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "f93c946f-d43f-4bd6-a862-b5695300a38d",
+        "type": "DATA_TRANSFORMATION",
+        "x": 1984.9410219193246,
+        "y": -82.55277978355994,
+        "content": "import pandas as pd\n\ndata = arg\n\ndata[\"CRASH_DATE\"] = pd.to_datetime(data[\"CRASH_DATE\"], errors=\"coerce\")\n\ndata = data.dropna(subset=[\"CRASH_DATE\"])\n\ndata[\"Month\"] = data[\"CRASH_DATE\"].dt.month\ndata[\"Season\"] = data[\"Month\"].apply(lambda x: \n    \"Winter\" if x in [11, 12, 1] else\n    \"Spring\" if x in [2, 3, 4] else\n    \"Summer\" if x in [5, 6, 7] else\n    \"Fall\"\n)\n\nseason_month_counts = data.groupby([\"Season\", \"Month\"]).size().reset_index(name=\"Frequency\")\n\nseason_month_counts[\"Month\"] = season_month_counts[\"Month\"].apply(lambda x: pd.to_datetime(f\"2021-{x:02d}-01\").strftime('%B'))\n\nreturn season_month_counts\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "018394d3-9555-400b-90b2-602bb0304227",
+        "type": "DATA_TRANSFORMATION",
+        "x": 1963.7066942933325,
+        "y": 491.29844437501504,
+        "content": "import pandas as pd\n\ndata = arg\n\ntravel_counts = data.groupby(\"TRAVEL_DIRECTION\").size().reset_index(name=\"NO_OF_CRASHES\")\n\nreturn travel_counts\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "b35c8b62-dd23-4c2a-87a2-04c1372e6014",
+        "type": "VIS_VEGA",
+        "x": 3027.989920236204,
+        "y": -2226.9461779672283,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"data\": {\n    \"name\": \"crash_locations\"\n  },\n  \"mark\": {\n    \"type\": \"point\",\n    \"filled\": true,\n    \"size\": 10,\n    \"color\": \"red\",\n    \"opacity\": 0.5\n  },\n  \"encoding\": {\n    \"longitude\": {\n      \"field\": \"LONGITUDE\",\n      \"type\": \"quantitative\"\n    },\n    \"latitude\": {\n      \"field\": \"LATITUDE\",\n      \"type\": \"quantitative\"\n    },\n    \"tooltip\": [\n      {\"field\": \"LONGITUDE\", \"type\": \"quantitative\"},\n      {\"field\": \"LATITUDE\", \"type\": \"quantitative\"}\n    ]\n  },\n  \"projection\": {\n    \"type\": \"identity\"\n  },\n  \"width\": 600,\n  \"height\": 600\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "d22f939a-781e-4967-980e-7959fc5b115d",
+        "type": "VIS_VEGA",
+        "x": 2717.794231397422,
+        "y": -182.23727268090178,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"description\": \"Crash Frequency by Season and Month\",\n  \"width\": 600,\n  \"height\": 400,\n  \"mark\": \"bar\",\n  \"encoding\": {\n    \"x\": {\n      \"field\": \"Month\",\n      \"type\": \"nominal\",\n      \"sort\": [\n        \"January\", \"February\", \"March\", \"April\", \"May\", \"June\",\n        \"July\", \"August\", \"September\", \"October\", \"November\", \"December\"\n      ],\n      \"axis\": {\n        \"title\": \"Month\",\n        \"labelAngle\": -45\n      }\n    },\n    \"y\": {\n      \"field\": \"Frequency\",\n      \"type\": \"quantitative\",\n      \"axis\": {\n        \"title\": \"Crash Frequency\"\n      }\n    },\n    \"color\": {\n      \"field\": \"Season\",\n      \"type\": \"nominal\",\n      \"title\": \"Season\"\n    },\n    \"tooltip\": [\n      {\"field\": \"Season\", \"type\": \"nominal\"},\n      {\"field\": \"Month\", \"type\": \"nominal\"},\n      {\"field\": \"Frequency\", \"type\": \"quantitative\"}\n    ]\n  },\n  \"title\": \"Crash Frequency by Season and Month\"\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "8461e5a8-e9fa-4357-a710-ce3a812c8563",
+        "type": "VIS_VEGA",
+        "x": 2711.0363817138686,
+        "y": 392.09856935020974,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"description\": \"Crash Distribution by Travel Direction\",\n  \"width\": 400,\n  \"height\": 400,\n  \"mark\": {\n    \"type\": \"arc\",\n    \"innerRadius\": 50\n  },\n  \"encoding\": {\n    \"theta\": {\n      \"field\": \"NO_OF_CRASHES\",\n      \"type\": \"quantitative\"\n    },\n    \"color\": {\n      \"field\": \"TRAVEL_DIRECTION\",\n      \"type\": \"nominal\"\n    },\n    \"tooltip\": [\n      {\"field\": \"TRAVEL_DIRECTION\", \"type\": \"nominal\"},\n      {\"field\": \"NO_OF_CRASHES\", \"type\": \"quantitative\"}\n    ]\n  },\n  \"title\": \"Crash Distribution by Travel Direction\"\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "9eb62c95-9c7b-4dda-822c-105bfe4a6f99",
+        "type": "VIS_VEGA",
+        "x": 4643.292043651472,
+        "y": 12.290004141282843,
+        "content": "{\r\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\r\n  \"title\": \"Linked Views: Crash Frequency and Travel Direction Distribution\",\r\n  \"resolve\": {\r\n    \"legend\": { \"color\": \"independent\" },\r\n    \"scale\": { \"color\": \"independent\" }\r\n  },\r\n  \"hconcat\": [\r\n    {\r\n      \"width\": 600,\r\n      \"height\": 400,\r\n      \"mark\": \"bar\",\r\n      \"encoding\": {\r\n        \"x\": {\r\n          \"field\": \"Month\",\r\n          \"type\": \"nominal\",\r\n          \"sort\": [\r\n            \"January\", \"February\", \"March\", \"April\", \"May\", \"June\",\r\n            \"July\", \"August\", \"September\", \"October\", \"November\", \"December\"\r\n          ],\r\n          \"axis\": {\r\n            \"title\": \"Month\",\r\n            \"labelAngle\": -45\r\n          }\r\n        },\r\n        \"y\": {\r\n          \"field\": \"Frequency\",\r\n          \"type\": \"quantitative\",\r\n          \"axis\": {\r\n            \"title\": \"Crash Frequency\"\r\n          }\r\n        },\r\n        \"color\": {\r\n          \"field\": \"Season\",\r\n          \"type\": \"nominal\",\r\n          \"title\": \"Season\",\r\n          \"legend\": {\r\n            \"title\": \"Season (Bar Chart)\",\r\n            \"offset\": 0\r\n          }\r\n        },\r\n        \"tooltip\": [\r\n          {\"field\": \"Season\", \"type\": \"nominal\"},\r\n          {\"field\": \"Month\", \"type\": \"nominal\"},\r\n          {\"field\": \"Frequency\", \"type\": \"quantitative\"}\r\n        ]\r\n      }\r\n    },\r\n    {\r\n      \"width\": 400,\r\n      \"height\": 400,\r\n      \"mark\": {\r\n        \"type\": \"arc\",\r\n        \"innerRadius\": 50\r\n      },\r\n      \"encoding\": {\r\n        \"theta\": {\r\n          \"field\": \"NO_OF_CRASHES\",\r\n          \"type\": \"quantitative\"\r\n        },\r\n        \"color\": {\r\n          \"field\": \"TRAVEL_DIRECTION\",\r\n          \"type\": \"nominal\",\r\n          \"legend\": {\r\n            \"title\": \"Travel Direction (Donut Chart)\",\r\n            \"offset\": 120\r\n          }\r\n        },\r\n        \"tooltip\": [\r\n          {\"field\": \"TRAVEL_DIRECTION\", \"type\": \"nominal\"},\r\n          {\"field\": \"NO_OF_CRASHES\", \"type\": \"quantitative\"}\r\n        ]\r\n      }\r\n    }\r\n  ],\r\n  \"config\": {\r\n    \"axis\": {\r\n      \"labelFontSize\": 10,\r\n      \"labelLimit\": 200\r\n    }\r\n  }\r\n}\r\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "df599a87-dcde-4e1d-af39-e719d2a19ddd",
+        "type": "COMPUTATION_ANALYSIS",
+        "x": 3886.0092713049553,
+        "y": 211.97417928555623,
+        "content": "import pandas as pd\n\nseason_month_counts = arg[0]\ntravel_counts = arg[1]\n\nif \"TRAVEL_DIRECTION\" not in season_month_counts.columns:\n    season_month_counts[\"TRAVEL_DIRECTION\"] = None\nif \"NO_OF_CRASHES\" not in season_month_counts.columns:\n    season_month_counts[\"NO_OF_CRASHES\"] = None\n\nif \"Season\" not in travel_counts.columns:\n    travel_counts[\"Season\"] = None\nif \"Month\" not in travel_counts.columns:\n    travel_counts[\"Month\"] = None\nif \"Frequency\" not in travel_counts.columns:\n    travel_counts[\"Frequency\"] = None\n\ncommon_cols = [\"Season\", \"Month\", \"TRAVEL_DIRECTION\", \"Frequency\", \"NO_OF_CRASHES\"]\n\nseason_month_counts = season_month_counts[common_cols]\ntravel_counts = travel_counts[common_cols]\n\ncombined_data = pd.concat([season_month_counts, travel_counts], ignore_index=True)\n\nreturn combined_data\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "9aacf06b-4544-40c0-9eb5-34a775ce04ff",
+        "type": "MERGE_FLOW",
+        "x": 3632.011305420489,
+        "y": 348.9923642036024,
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "7fdf5d99-693b-4084-acfd-8caa57ed54b2",
+        "type": "DATA_TRANSFORMATION",
+        "x": 1875.242519823948,
+        "y": 1325.6005807456615,
+        "content": "import pandas as pd\n\n# Input from Node 1\ndata = arg\n\n# Sample 5000 rows\ndf = data.sample(n=5000, random_state=1)\n\n# Convert CRASH_DATE to datetime safely\ndf[\"CRASH_DATE\"] = pd.to_datetime(df[\"CRASH_DATE\"], errors=\"coerce\")\n\n# Extract Year, Month, Month_Name, and Season\ndf[\"Year\"] = df[\"CRASH_DATE\"].dt.year\ndf[\"Month\"] = df[\"CRASH_DATE\"].dt.month\ndf[\"Month_Name\"] = df[\"Month\"].apply(lambda x: pd.to_datetime(f\"2021-{x:02d}-01\").strftime('%B'))\ndf[\"Season\"] = df[\"Month\"].apply(lambda x: \n    \"Winter\" if x in [11, 12, 1] else\n    \"Spring\" if x in [2, 3, 4] else\n    \"Summer\" if x in [5, 6, 7] else\n    \"Fall\"\n)\n\n# Convert CRASH_DATE back into string for tooltip display\ndf[\"CRASH_DATE\"] = df[\"CRASH_DATE\"].dt.strftime('%Y-%m-%d %H:%M:%S')\n\ndf = df.astype(object).where(pd.notnull(df), None)\n\n# Return the processed sampled dataframe\nreturn df\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "b49b4c07-80e0-4718-8663-d16d0ac55762",
+        "type": "MERGE_FLOW",
+        "x": 3931.7520001259927,
+        "y": 1041.7216686864178,
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "2d30a8cd-5422-437d-8ce7-1cb916463fa1",
+        "type": "COMPUTATION_ANALYSIS",
+        "x": 4234.4985323128985,
+        "y": 935.5983114080651,
+        "content": "import pandas as pd\n\n# Inputs\nseason_month_counts = arg[0]\ntravel_counts = arg[1]\nsampled_data = arg[2]\n\n# Add missing columns to each DataFrame to make them combinable\nif \"TRAVEL_DIRECTION\" not in season_month_counts.columns:\n    season_month_counts[\"TRAVEL_DIRECTION\"] = None\nif \"NO_OF_CRASHES\" not in season_month_counts.columns:\n    season_month_counts[\"NO_OF_CRASHES\"] = None\nif \"MAKE\" not in season_month_counts.columns:\n    season_month_counts[\"MAKE\"] = None\nif \"MODEL\" not in season_month_counts.columns:\n    season_month_counts[\"MODEL\"] = None\nif \"VEHICLE_TYPE\" not in season_month_counts.columns:\n    season_month_counts[\"VEHICLE_TYPE\"] = None\nif \"MANEUVER\" not in season_month_counts.columns:\n    season_month_counts[\"MANEUVER\"] = None\nif \"VEHICLE_YEAR\" not in season_month_counts.columns:\n    season_month_counts[\"VEHICLE_YEAR\"] = None\nif \"LATITUDE\" not in season_month_counts.columns:\n    season_month_counts[\"LATITUDE\"] = None\nif \"LONGITUDE\" not in season_month_counts.columns:\n    season_month_counts[\"LONGITUDE\"] = None\nif \"CRASH_DATE\" not in season_month_counts.columns:\n    season_month_counts[\"CRASH_DATE\"] = None\n\nif \"Season\" not in travel_counts.columns:\n    travel_counts[\"Season\"] = None\nif \"Month\" not in travel_counts.columns:\n    travel_counts[\"Month\"] = None\nif \"Frequency\" not in travel_counts.columns:\n    travel_counts[\"Frequency\"] = None\nif \"MAKE\" not in travel_counts.columns:\n    travel_counts[\"MAKE\"] = None\nif \"MODEL\" not in travel_counts.columns:\n    travel_counts[\"MODEL\"] = None\nif \"VEHICLE_TYPE\" not in travel_counts.columns:\n    travel_counts[\"VEHICLE_TYPE\"] = None\nif \"MANEUVER\" not in travel_counts.columns:\n    travel_counts[\"MANEUVER\"] = None\nif \"VEHICLE_YEAR\" not in travel_counts.columns:\n    travel_counts[\"VEHICLE_YEAR\"] = None\nif \"LATITUDE\" not in travel_counts.columns:\n    travel_counts[\"LATITUDE\"] = None\nif \"LONGITUDE\" not in travel_counts.columns:\n    travel_counts[\"LONGITUDE\"] = None\nif \"CRASH_DATE\" not in travel_counts.columns:\n    travel_counts[\"CRASH_DATE\"] = None\n\n# Keep sampled_data as is\n\n# Now reindex to have same columns\ncommon_cols = [\n    \"Season\", \"Month\", \"Month_Name\", \"TRAVEL_DIRECTION\", \"NO_OF_CRASHES\",\n    \"Frequency\", \"MAKE\", \"MODEL\", \"VEHICLE_TYPE\", \"MANEUVER\",\n    \"VEHICLE_YEAR\", \"LATITUDE\", \"LONGITUDE\", \"Year\", \"CRASH_DATE\"\n]\n\n# Some columns may not exist everywhere, so use reindex safely\nseason_month_counts = season_month_counts.reindex(columns=common_cols)\ntravel_counts = travel_counts.reindex(columns=common_cols)\nsampled_data = sampled_data.reindex(columns=common_cols)\n\n# Stack all three\nfinal_combined = pd.concat([season_month_counts, travel_counts, sampled_data], ignore_index=True)\n\nfinal_combined = final_combined.astype(object).where(pd.notnull(final_combined), None)\n\n# Return final combined dataset\nreturn final_combined\n\n\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "e3621d6b-9b29-4f18-9454-53bd428bb121",
+        "type": "VIS_VEGA",
+        "x": 5033.9209650615285,
+        "y": 752.5799370403984,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"params\": [\n    {\n      \"name\": \"brush\",\n      \"select\": {\n        \"type\": \"interval\"\n      }\n    }\n  ],\n  \"vconcat\": [\n    {\n      \"title\": \"Crash Locations in Chicago (Brush to Select)\",\n      \"width\": 700,\n      \"height\": 400,\n      \"mark\": {\n        \"type\": \"circle\",\n        \"opacity\": 0.5,\n        \"size\": 10\n      },\n      \"encoding\": {\n        \"x\": {\n          \"field\": \"LONGITUDE\",\n          \"type\": \"quantitative\",\n          \"scale\": {\"domain\": [-88.0, -87.5]},\n          \"title\": \"Longitude\"\n        },\n        \"y\": {\n          \"field\": \"LATITUDE\",\n          \"type\": \"quantitative\",\n          \"scale\": {\"domain\": [41.6, 42.1]},\n          \"title\": \"Latitude\"\n        },\n        \"color\": {\n          \"condition\": {\n            \"param\": \"brush\",\n            \"value\": \"steelblue\"\n          },\n          \"value\": \"lightgray\"\n        },\n        \"tooltip\": [\n          {\"field\": \"CRASH_DATE\", \"type\": \"temporal\"},\n          {\"field\": \"MAKE\", \"type\": \"nominal\"},\n          {\"field\": \"MODEL\", \"type\": \"nominal\"},\n          {\"field\": \"VEHICLE_YEAR\", \"type\": \"quantitative\"}\n        ]\n      }\n    },\n    {\n      \"hconcat\": [\n        {\n          \"title\": \"Crash Trend Over Years by Vehicle Type\",\n          \"width\": 450,\n          \"height\": 300,\n          \"transform\": [{\"filter\": {\"param\": \"brush\"}}],\n          \"mark\": \"area\",\n          \"encoding\": {\n            \"x\": {\"field\": \"Year\", \"type\": \"ordinal\"},\n            \"y\": {\"aggregate\": \"count\", \"type\": \"quantitative\"},\n            \"color\": {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"}\n          }\n        },\n        {\n          \"title\": \"Crash Distribution by Travel Direction\",\n          \"width\": 450,\n          \"height\": 300,\n          \"transform\": [{\"filter\": {\"param\": \"brush\"}}],\n          \"mark\": {\n            \"type\": \"arc\",\n            \"innerRadius\": 50\n          },\n          \"encoding\": {\n            \"theta\": {\"aggregate\": \"count\", \"type\": \"quantitative\"},\n            \"color\": {\"field\": \"TRAVEL_DIRECTION\", \"type\": \"nominal\"}\n          }\n        }\n      ]\n    },\n    {\n      \"hconcat\": [\n        {\n          \"title\": \"Crash Frequency by Month\",\n          \"width\": 300,\n          \"height\": 300,\n          \"transform\": [{\"filter\": {\"param\": \"brush\"}}],\n          \"mark\": \"bar\",\n          \"encoding\": {\n            \"x\": {\n              \"field\": \"Month_Name\",\n              \"type\": \"nominal\",\n              \"sort\": [\n                \"January\", \"February\", \"March\", \"April\", \"May\", \"June\",\n                \"July\", \"August\", \"September\", \"October\", \"November\", \"December\"\n              ],\n              \"title\": \"Month\"\n            },\n            \"y\": {\"aggregate\": \"count\", \"type\": \"quantitative\"},\n            \"color\": {\"field\": \"Season\", \"type\": \"nominal\"}\n          }\n        },\n        {\n          \"title\": \"Crash Count by Vehicle Type and Maneuver\",\n          \"width\": 300,\n          \"height\": 300,\n          \"transform\": [{\"filter\": {\"param\": \"brush\"}}],\n          \"mark\": \"rect\",\n          \"encoding\": {\n            \"x\": {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"},\n            \"y\": {\"field\": \"MANEUVER\", \"type\": \"nominal\"},\n            \"color\": {\n              \"aggregate\": \"count\",\n              \"type\": \"quantitative\",\n              \"scale\": {\n                \"type\": \"log\",\n                \"scheme\": \"magma\"\n              },\n              \"legend\": {\"title\": \"Crash Count (log scale)\"}\n            },\n            \"tooltip\": [\n              {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"},\n              {\"field\": \"MANEUVER\", \"type\": \"nominal\"},\n              {\"aggregate\": \"count\", \"type\": \"quantitative\", \"title\": \"Crashes\"}\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "471c79c0-2cd8-492d-a6cd-fdcb92bd3bee",
+        "type": "COMPUTATION_ANALYSIS",
+        "x": 2081.2983560016287,
+        "y": -1137.9594558631015,
+        "content": "import pandas as pd\n\n# Input from Node 1\ndata = arg\n\n# Sample 5000 rows\ndf = data.sample(n=5000, random_state=1)\n\n# Convert CRASH_DATE to datetime safely\ndf[\"CRASH_DATE\"] = pd.to_datetime(df[\"CRASH_DATE\"], errors=\"coerce\")\n\n# Extract Year, Month, Month_Name, and Season\ndf[\"Year\"] = df[\"CRASH_DATE\"].dt.year\ndf[\"Month\"] = df[\"CRASH_DATE\"].dt.month\ndf[\"Month_Name\"] = df[\"Month\"].apply(lambda x: pd.to_datetime(f\"2021-{x:02d}-01\").strftime('%B'))\ndf[\"Season\"] = df[\"Month\"].apply(lambda x: \n    \"Winter\" if x in [11, 12, 1] else\n    \"Spring\" if x in [2, 3, 4] else\n    \"Summer\" if x in [5, 6, 7] else\n    \"Fall\"\n)\n\n# Convert CRASH_DATE into string format\ndf[\"CRASH_DATE\"] = df[\"CRASH_DATE\"].dt.strftime('%Y-%m-%d %H:%M:%S')\n\n# 🚨 Very important: Replace all NaN with None for JSON serialization\ndf = df.astype(object).where(pd.notnull(df), None)\n\n# ✅ Return\nreturn df\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "201c4e38-e1d9-4cad-9561-65e37ae05016",
+        "type": "VIS_VEGA",
+        "x": 3017.132927361709,
+        "y": -1324.5409554723315,
+        "content": "{\r\n  \"mark\": \"circle\",\r\n  \"encoding\": {\r\n    \"longitude\": {\r\n      \"field\": \"LONGITUDE\",\r\n      \"type\": \"quantitative\"\r\n    },\r\n    \"latitude\": {\r\n      \"field\": \"LATITUDE\",\r\n      \"type\": \"quantitative\"\r\n    },\r\n    \"color\": {\r\n      \"field\": \"VEHICLE_TYPE\",\r\n      \"type\": \"nominal\"\r\n    },\r\n    \"size\": {\r\n      \"value\": 20\r\n    },\r\n    \"tooltip\": [\r\n      {\"field\": \"CRASH_DATE\", \"type\": \"temporal\"},\r\n      {\"field\": \"MAKE\", \"type\": \"nominal\"},\r\n      {\"field\": \"MODEL\", \"type\": \"nominal\"},\r\n      {\"field\": \"MANEUVER\", \"type\": \"nominal\"}\r\n    ]\r\n  }\r\n}\r\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "b8c5f581-84eb-483b-8aa1-9f691a42be85",
+        "type": "VIS_VEGA",
+        "x": 2707.7642112638405,
+        "y": 1000.558844912875,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"title\": \"Crash Trend Over Years by Vehicle Type\",\n  \"width\": 600,\n  \"height\": 300,\n  \"mark\": \"area\",\n  \"encoding\": {\n    \"x\": {\"field\": \"Year\", \"type\": \"ordinal\"},\n    \"y\": {\"aggregate\": \"count\", \"type\": \"quantitative\"},\n    \"color\": {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"},\n    \"tooltip\": [\n      {\"field\": \"Year\", \"type\": \"ordinal\"},\n      {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"},\n      {\"aggregate\": \"count\", \"type\": \"quantitative\", \"title\": \"Crash Count\"}\n    ]\n  }\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "8ae09cd1-d449-4162-b901-1d2714fd3784",
+        "type": "VIS_VEGA",
+        "x": 2692.8463731738643,
+        "y": 1530.6208897856382,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"title\": \"Crash Count by Vehicle Type and Maneuver\",\n  \"width\": 500,\n  \"height\": 400,\n  \"mark\": \"rect\",\n  \"encoding\": {\n    \"x\": {\n      \"field\": \"VEHICLE_TYPE\",\n      \"type\": \"nominal\",\n      \"axis\": {\"title\": \"Vehicle Type\"}\n    },\n    \"y\": {\n      \"field\": \"MANEUVER\",\n      \"type\": \"nominal\",\n      \"axis\": {\"title\": \"Maneuver\"}\n    },\n    \"color\": {\n  \"aggregate\": \"count\",\n  \"type\": \"quantitative\",\n  \"scale\": {\n    \"type\": \"log\",\n    \"scheme\": \"magma\"\n  },\n  \"legend\": {\"title\": \"Crash Count\"}\n},\n    \"tooltip\": [\n      {\"field\": \"VEHICLE_TYPE\", \"type\": \"nominal\"},\n      {\"field\": \"MANEUVER\", \"type\": \"nominal\"},\n      {\"aggregate\": \"count\", \"type\": \"quantitative\", \"title\": \"Crashes\"}\n    ]\n  }\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "7b83a9a4-3ff7-429a-bd6a-b3a132e83136",
+        "type": "DATA_TRANSFORMATION",
+        "x": 2061.269995186356,
+        "y": 2681.2431074245715,
+        "content": "import pandas as pd\n\ndf = arg\n\n# Parse crash date\ndf[\"CRASH_DATE\"] = pd.to_datetime(df[\"CRASH_DATE\"], errors=\"coerce\")\ndf = df.dropna(subset=[\"CRASH_DATE\"])\n\n# Extract year and month\ndf[\"Year\"] = df[\"CRASH_DATE\"].dt.year\ndf[\"Month\"] = df[\"CRASH_DATE\"].dt.month\n\n# Group by Year, Month, and Maneuver\nheatmap_data = df.groupby([\"Year\", \"Month\", \"MANEUVER\"]).size().reset_index(name=\"Crash_Count\")\n\n# Convert for JSON safety\nheatmap_data = heatmap_data.astype(object).where(pd.notnull(heatmap_data), None)\n\nreturn heatmap_data\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "ae8eebe3-5a78-4221-b36d-5109d838e28d",
+        "type": "VIS_VEGA",
+        "x": 2749.6706664446224,
+        "y": 2456.112082654462,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"title\": \"Crash Count by Month and Maneuver (Filtered by Year)\",\n  \"params\": [\n    {\n      \"name\": \"selectedYear\",\n      \"value\": 2020,\n      \"bind\": {\n        \"input\": \"range\",\n        \"min\": 2016,\n        \"max\": 2024,\n        \"step\": 1,\n        \"name\": \"Select Year: \"\n      }\n    }\n  ],\n  \"transform\": [\n    {\n      \"filter\": \"datum.Year == selectedYear\"\n    }\n  ],\n  \"width\": 600,\n  \"height\": 400,\n  \"mark\": \"rect\",\n  \"encoding\": {\n    \"x\": {\n      \"field\": \"Month\",\n      \"type\": \"ordinal\",\n      \"title\": \"Month\"\n    },\n    \"y\": {\n      \"field\": \"MANEUVER\",\n      \"type\": \"nominal\",\n      \"title\": \"Maneuver\"\n    },\n    \"color\": {\n      \"field\": \"Crash_Count\",\n      \"type\": \"quantitative\",\n      \"scale\": {\"type\": \"log\", \"scheme\": \"magma\"},\n      \"legend\": {\"title\": \"Crash Count\"}\n    },\n    \"tooltip\": [\n      {\"field\": \"Year\", \"type\": \"ordinal\"},\n      {\"field\": \"Month\", \"type\": \"ordinal\"},\n      {\"field\": \"MANEUVER\", \"type\": \"nominal\"},\n      {\"field\": \"Crash_Count\", \"type\": \"quantitative\"}\n    ]\n  }\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "b6addf78-8617-461b-9151-2c066bdebc86",
+        "type": "DATA_TRANSFORMATION",
+        "x": 1888.6231622026523,
+        "y": 3301.044586155406,
+        "content": "import pandas as pd\n\ndata2 = arg\ndata = pd.read_csv(\"Traffic_Crashes_Cleaned.csv\")\ndata = data[(data[\"LATITUDE\"] != 0) & (data[\"LONGITUDE\"] != 0)]\ndata[\"CRASH_DATE\"] = pd.to_datetime(data[\"CRASH_DATE\"])\ndata[\"Year\"] = data[\"CRASH_DATE\"].dt.year\ndata[\"Month\"] = data[\"CRASH_DATE\"].dt.month\n\ngdf = gpd.GeoDataFrame(data, geometry=gpd.points_from_xy(data.LONGITUDE, data.LATITUDE), crs=\"EPSG:4326\")\nchicago = gpd.read_file(\"chicago.geojson\")\n\ncrash_with_zip = gdf.sjoin(chicago, predicate=\"within\")\n\n# Extract Year-Month\ncrash_with_zip[\"CRASH_DATE\"] = pd.to_datetime(crash_with_zip[\"CRASH_DATE\"], errors=\"coerce\")\ncrash_with_zip[\"Year-Month\"] = crash_with_zip[\"CRASH_DATE\"].dt.to_period(\"M\").astype(str)\n\n# Group by ZIP and Month\nzip_time_trends = crash_with_zip.groupby([\"zip\", \"Year-Month\"]).size().reset_index(name=\"Crash Count\")\n\nzip_time_trends[\"zip\"] = zip_time_trends[\"zip\"].astype(str)\n\n# Compute top ZIPs (also as string)\ntop_zip_codes = (\n    zip_time_trends.groupby(\"zip\")[\"Crash Count\"]\n    .sum()\n    .nlargest(50)\n    .index.astype(str)\n)\n\n# Now filter properly\nzip_time_trends = zip_time_trends[zip_time_trends[\"zip\"].isin(top_zip_codes)]\n\n# Clean for Vega output\nzip_time_trends = zip_time_trends.astype(object).where(pd.notnull(zip_time_trends), None)\n\ncrash_with_zip[\"zip\"] = crash_with_zip[\"zip\"].astype(str)\n\n# Return final DataFrame\nreturn zip_time_trends\n\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      },
+      {
+        "id": "53f370d3-be54-4378-b370-08b1d54b793e",
+        "type": "VIS_VEGA",
+        "x": 2662.1197238407526,
+        "y": 3191.1126130909,
+        "content": "{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\",\n  \"title\": \"📊 Interactive Crash Trends by ZIP Code in Chicago\",\n  \"width\": 800,\n  \"height\": 500,\n  \"params\": [\n    {\n      \"name\": \"selected_zip\",\n      \"value\": \"60601\",\n      \"bind\": {\n        \"input\": \"select\",\n        \"options\": [\n        \"60601\", \"60605\", \"60607\", \"60608\", \"60609\", \"60610\", \"60611\", \"60612\", \"60613\",\n        \"60614\", \"60615\", \"60616\", \"60617\", \"60618\", \"60619\", \"60620\", \"60621\", \"60622\", \"60623\",\n        \"60624\", \"60625\", \"60626\", \"60628\", \"60629\", \"60630\", \"60631\", \"60632\", \"60634\", \"60636\",\n        \"60637\", \"60638\", \"60639\", \"60640\", \"60641\", \"60642\", \"60643\", \"60644\", \"60645\", \"60646\", \"60647\", \"60649\", \"60651\", \"60652\", \"60653\", \"60654\", \"60655\", \"60657\", \"60659\", \"60660\", \"60707\"\n      ],\n        \"name\": \"Select ZIP Code: \"\n      }\n    }\n  ],\n  \"encoding\": {\n    \"x\": {\n      \"field\": \"Year-Month\",\n      \"type\": \"temporal\",\n      \"title\": \"Time (Monthly)\"\n    },\n    \"y\": {\n      \"field\": \"Crash Count\",\n      \"type\": \"quantitative\",\n      \"title\": \"Number of Crashes\"\n    },\n    \"color\": {\n      \"field\": \"zip\",\n      \"type\": \"nominal\",\n      \"legend\": {\"title\": \"ZIP Code\"}\n    },\n    \"tooltip\": [\n      {\"field\": \"Year-Month\", \"type\": \"temporal\"},\n      {\"field\": \"zip\", \"type\": \"nominal\"},\n      {\"field\": \"Crash Count\", \"type\": \"quantitative\"}\n    ]\n  },\n  \"mark\": {\"type\": \"line\", \"point\": true},\n  \"transform\": [\n    {\"filter\": \"datum.zip == selected_zip\"}\n  ]\n}\n",
+        "out": "DEFAULT",
+        "in": "DEFAULT",
+        "goal": "",
+        "metadata": {
+          "keywords": []
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "reactflow__edge-9abd9bed-a21a-47eb-a5b7-c65aae2b9b29out-7d2af298-4132-44bb-93b0-54754395aa28in",
+        "source": "9abd9bed-a21a-47eb-a5b7-c65aae2b9b29",
+        "target": "7d2af298-4132-44bb-93b0-54754395aa28"
+      },
+      {
+        "id": "reactflow__edge-79d236f3-7530-4424-aa7d-915d72f407dfout-7d2af298-4132-44bb-93b0-54754395aa28in",
+        "source": "79d236f3-7530-4424-aa7d-915d72f407df",
+        "target": "7d2af298-4132-44bb-93b0-54754395aa28"
+      },
+      {
+        "id": "reactflow__edge-7d2af298-4132-44bb-93b0-54754395aa28out-7a600eae-afec-4750-9a79-b9c148fb868ein",
+        "source": "7d2af298-4132-44bb-93b0-54754395aa28",
+        "target": "7a600eae-afec-4750-9a79-b9c148fb868e"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-d333c0e7-55fc-4548-87e7-10aa09ef8521in",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "d333c0e7-55fc-4548-87e7-10aa09ef8521"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-f93c946f-d43f-4bd6-a862-b5695300a38din",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "f93c946f-d43f-4bd6-a862-b5695300a38d"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-018394d3-9555-400b-90b2-602bb0304227in",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "018394d3-9555-400b-90b2-602bb0304227"
+      },
+      {
+        "id": "reactflow__edge-d333c0e7-55fc-4548-87e7-10aa09ef8521out-b35c8b62-dd23-4c2a-87a2-04c1372e6014in",
+        "source": "d333c0e7-55fc-4548-87e7-10aa09ef8521",
+        "target": "b35c8b62-dd23-4c2a-87a2-04c1372e6014"
+      },
+      {
+        "id": "reactflow__edge-f93c946f-d43f-4bd6-a862-b5695300a38dout-d22f939a-781e-4967-980e-7959fc5b115din",
+        "source": "f93c946f-d43f-4bd6-a862-b5695300a38d",
+        "target": "d22f939a-781e-4967-980e-7959fc5b115d"
+      },
+      {
+        "id": "reactflow__edge-018394d3-9555-400b-90b2-602bb0304227out-8461e5a8-e9fa-4357-a710-ce3a812c8563in",
+        "source": "018394d3-9555-400b-90b2-602bb0304227",
+        "target": "8461e5a8-e9fa-4357-a710-ce3a812c8563"
+      },
+      {
+        "id": "reactflow__edge-d22f939a-781e-4967-980e-7959fc5b115dout-9aacf06b-4544-40c0-9eb5-34a775ce04ffin",
+        "source": "d22f939a-781e-4967-980e-7959fc5b115d",
+        "target": "9aacf06b-4544-40c0-9eb5-34a775ce04ff"
+      },
+      {
+        "id": "reactflow__edge-8461e5a8-e9fa-4357-a710-ce3a812c8563out-9aacf06b-4544-40c0-9eb5-34a775ce04ffin",
+        "source": "8461e5a8-e9fa-4357-a710-ce3a812c8563",
+        "target": "9aacf06b-4544-40c0-9eb5-34a775ce04ff"
+      },
+      {
+        "id": "reactflow__edge-9aacf06b-4544-40c0-9eb5-34a775ce04ffout-df599a87-dcde-4e1d-af39-e719d2a19dddin",
+        "source": "9aacf06b-4544-40c0-9eb5-34a775ce04ff",
+        "target": "df599a87-dcde-4e1d-af39-e719d2a19ddd"
+      },
+      {
+        "id": "reactflow__edge-df599a87-dcde-4e1d-af39-e719d2a19dddout-9eb62c95-9c7b-4dda-822c-105bfe4a6f99in",
+        "source": "df599a87-dcde-4e1d-af39-e719d2a19ddd",
+        "target": "9eb62c95-9c7b-4dda-822c-105bfe4a6f99"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-7fdf5d99-693b-4084-acfd-8caa57ed54b2in",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "7fdf5d99-693b-4084-acfd-8caa57ed54b2"
+      },
+      {
+        "id": "reactflow__edge-b49b4c07-80e0-4718-8663-d16d0ac55762out-2d30a8cd-5422-437d-8ce7-1cb916463fa1in",
+        "source": "b49b4c07-80e0-4718-8663-d16d0ac55762",
+        "target": "2d30a8cd-5422-437d-8ce7-1cb916463fa1"
+      },
+      {
+        "id": "reactflow__edge-2d30a8cd-5422-437d-8ce7-1cb916463fa1out-e3621d6b-9b29-4f18-9454-53bd428bb121in",
+        "source": "2d30a8cd-5422-437d-8ce7-1cb916463fa1",
+        "target": "e3621d6b-9b29-4f18-9454-53bd428bb121"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-471c79c0-2cd8-492d-a6cd-fdcb92bd3beein",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "471c79c0-2cd8-492d-a6cd-fdcb92bd3bee"
+      },
+      {
+        "id": "reactflow__edge-471c79c0-2cd8-492d-a6cd-fdcb92bd3beeout-201c4e38-e1d9-4cad-9561-65e37ae05016in",
+        "source": "471c79c0-2cd8-492d-a6cd-fdcb92bd3bee",
+        "target": "201c4e38-e1d9-4cad-9561-65e37ae05016"
+      },
+      {
+        "id": "reactflow__edge-7fdf5d99-693b-4084-acfd-8caa57ed54b2out-b8c5f581-84eb-483b-8aa1-9f691a42be85in",
+        "source": "7fdf5d99-693b-4084-acfd-8caa57ed54b2",
+        "target": "b8c5f581-84eb-483b-8aa1-9f691a42be85"
+      },
+      {
+        "id": "reactflow__edge-7fdf5d99-693b-4084-acfd-8caa57ed54b2out-8ae09cd1-d449-4162-b901-1d2714fd3784in",
+        "source": "7fdf5d99-693b-4084-acfd-8caa57ed54b2",
+        "target": "8ae09cd1-d449-4162-b901-1d2714fd3784"
+      },
+      {
+        "id": "reactflow__edge-d22f939a-781e-4967-980e-7959fc5b115dout-b49b4c07-80e0-4718-8663-d16d0ac55762in",
+        "source": "d22f939a-781e-4967-980e-7959fc5b115d",
+        "target": "b49b4c07-80e0-4718-8663-d16d0ac55762"
+      },
+      {
+        "id": "reactflow__edge-8461e5a8-e9fa-4357-a710-ce3a812c8563out-b49b4c07-80e0-4718-8663-d16d0ac55762in",
+        "source": "8461e5a8-e9fa-4357-a710-ce3a812c8563",
+        "target": "b49b4c07-80e0-4718-8663-d16d0ac55762"
+      },
+      {
+        "id": "reactflow__edge-b8c5f581-84eb-483b-8aa1-9f691a42be85out-b49b4c07-80e0-4718-8663-d16d0ac55762in",
+        "source": "b8c5f581-84eb-483b-8aa1-9f691a42be85",
+        "target": "b49b4c07-80e0-4718-8663-d16d0ac55762"
+      },
+      {
+        "id": "reactflow__edge-8ae09cd1-d449-4162-b901-1d2714fd3784out-b49b4c07-80e0-4718-8663-d16d0ac55762in",
+        "source": "8ae09cd1-d449-4162-b901-1d2714fd3784",
+        "target": "b49b4c07-80e0-4718-8663-d16d0ac55762"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-7b83a9a4-3ff7-429a-bd6a-b3a132e83136in",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "7b83a9a4-3ff7-429a-bd6a-b3a132e83136"
+      },
+      {
+        "id": "reactflow__edge-7b83a9a4-3ff7-429a-bd6a-b3a132e83136out-ae8eebe3-5a78-4221-b36d-5109d838e28din",
+        "source": "7b83a9a4-3ff7-429a-bd6a-b3a132e83136",
+        "target": "ae8eebe3-5a78-4221-b36d-5109d838e28d"
+      },
+      {
+        "id": "reactflow__edge-7a600eae-afec-4750-9a79-b9c148fb868eout-b6addf78-8617-461b-9151-2c066bdebc86in",
+        "source": "7a600eae-afec-4750-9a79-b9c148fb868e",
+        "target": "b6addf78-8617-461b-9151-2c066bdebc86"
+      },
+      {
+        "id": "reactflow__edge-b6addf78-8617-461b-9151-2c066bdebc86out-53f370d3-be54-4378-b370-08b1d54b793ein",
+        "source": "b6addf78-8617-461b-9151-2c066bdebc86",
+        "target": "53f370d3-be54-4378-b370-08b1d54b793e"
+      }
+    ],
+    "name": "DefaultWorkflow",
+    "task": "",
+    "timestamp": 1746057854217,
+    "provenance_id": "DefaultWorkflow"
+  }
+}
